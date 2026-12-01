@@ -423,7 +423,7 @@ var AVPAL=['var(--leaf)','var(--tomato)','var(--wood)','#5B8DEF','#C9622E','#2F8
 function initials(nm){var w=(nm||'').trim().split(/\s+/);var s=((w[0]||'')[0]||'')+((w[1]||'')[0]||'');return s.toUpperCase()}
 function avcolor(nm){var h=0;for(var i=0;i<nm.length;i++)h=(h*31+nm.charCodeAt(i))>>>0;return AVPAL[h%AVPAL.length]}
 
-var PERKELAS_BULAN={},PERKELAS_ALL={},BULAN_URUT=[],TOP3OVERALL=[];
+var PERKELAS_BULAN={},PERKELAS_ALL={},BULAN_URUT=[],TOP3OVERALL=[],TOPBULAN='';
 var KELAS_LIST=['VII 1','VII 2','VII 3','VIII 1','VIII 2','VIII 3','IX 1','IX 2','IX 3','Guru','Umum'];
 var BLN_IDX=['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'];
 function bulanKey(label){var p=(label||'').trim().split(/\s+/);var bi=BLN_IDX.indexOf((p[0]||'').toLowerCase());var th=p[1]||'0000';return th+('0'+(bi+1)).slice(-2)}
@@ -432,6 +432,7 @@ function buildPerKelas(R){
  var byKelasBulanNama={}; // kelas -> bulan -> {nama:{t,dj,tj,tgl:Set}}
  var byKelasNama={};      // kelas -> {nama:{t,dj,tj,tglPerBulan:{bulan:[tgl]}}}  (lintas semua bulan)
  var byNama={};           // nama -> total (top3 keseluruhan, siswa saja)
+ var byBulanNama={};      // bulan -> {nama:total} (top3 per bulan, siswa saja)
  var bulanSet={};
  R.forEach(function(o){
   var k=o.kelas||'Lainnya',n=o.nama,b=o.bulan||'-',c=+o.kunjungan||0,dj=+o.dengan_judul||0,tj=+o.tanpa_judul||0;
@@ -445,7 +446,7 @@ function buildPerKelas(R){
   var e2=byKelasNama[k][n]=byKelasNama[k][n]||{t:0,dj:0,tj:0,tglPerBulan:{}};
   e2.t+=c;e2.dj+=dj;e2.tj+=tj;
   if(tgl.length)e2.tglPerBulan[b]=tgl;
-  if(k!=='Guru'&&k!=='Umum'){byNama[n]=(byNama[n]||0)+c}
+  if(k!=='Guru'&&k!=='Umum'){byNama[n]=(byNama[n]||0)+c;byBulanNama[b]=byBulanNama[b]||{};byBulanNama[b][n]=(byBulanNama[b][n]||0)+c}
  });
  var perBulan={};
  Object.keys(byKelasBulanNama).forEach(function(k){
@@ -459,12 +460,16 @@ function buildPerKelas(R){
   perAll[k]=Object.keys(byKelasNama[k]).map(function(n){var e=byKelasNama[k][n];return [n,e.t,e.dj,e.tj,e.tglPerBulan]}).sort(function(a,b2){return b2[1]-a[1]});
  });
  var bulanUrut=Object.keys(bulanSet).sort(function(a,b2){return bulanKey(b2).localeCompare(bulanKey(a))});
- var top3=Object.keys(byNama).map(function(n){return [n,byNama[n]]}).sort(function(a,b2){return b2[1]-a[1]}).slice(0,3);
- return {perBulan:perBulan, perAll:perAll, bulanUrut:bulanUrut, top3:top3};
+ var lb=bulanUrut[0]||'',src=byBulanNama[lb]||{};
+ var srt=Object.keys(src).map(function(n){return [n,src[n]]}).sort(function(a,b2){return b2[1]-a[1]});
+ var cut=srt.length>9?srt[9][1]:0;
+ var top3=srt.filter(function(r,i){return i<10||r[1]>=cut}); // 10 teratas + yang jumlahnya sama dengan peringkat 10
+ return {perBulan:perBulan, perAll:perAll, bulanUrut:bulanUrut, top3:top3, bulanTop:lb};
 }
 
 function renderPodium(top3){
  var pod=$('#podium');if(!pod)return;pod.innerHTML='';
+ if(TOPBULAN){var pl=$('#podlabel');if(!pl){pl=d.createElement('p');pl.id='podlabel';pl.className='snote';pl.style.cssText='margin:0 0 12px;text-align:center;font-weight:800';pod.parentNode.insertBefore(pl,pod)}pl.textContent='Murid terajin bulan '+TOPBULAN}
  if(!top3.length){pod.innerHTML='<p class="snote">Belum ada data untuk ditampilkan.</p>';return}
  var order=[1,0,2];
  order.forEach(function(i){
@@ -475,6 +480,15 @@ function renderPodium(top3){
   var av=$('.av',col);av.textContent=initials(nm);av.style.background=avcolor(nm);
   $('.pn',col).textContent=nm;$('.pc',col).textContent=ct+'x';$('.bar3',col).textContent=(i===0?'🥇':i===1?'🥈':'🥉');
   pod.appendChild(col);
+ });
+ var rw=$('#podrest');if(!rw){rw=d.createElement('div');rw.id='podrest';rw.style.cssText='max-width:460px;margin:16px auto 0';pod.parentNode.insertBefore(rw,pod.nextSibling)}
+ rw.innerHTML='';
+ top3.slice(3).forEach(function(r,i){
+  var x=d.createElement('div');x.className='jitem';
+  x.innerHTML='<span class="jr"></span><span class="av"></span><span class="jninfo"><span class="jn"></span></span><span class="jc"></span>';
+  $('.jr',x).textContent=i+4;var a=$('.av',x);a.textContent=initials(r[0]);a.style.background=avcolor(r[0]);
+  $('.jn',x).textContent=r[0];$('.jc',x).textContent=r[1]+'x';
+  rw.appendChild(x);
  });
 }
 
@@ -927,7 +941,7 @@ November 2026,Tazkia Aisyah Mumtaz,IX 2,1,1,0,23
 try{
  var R=parse(CSV_PENGUNJUNG);
  if(!R.length)throw 0;
- var built=buildPerKelas(R);PERKELAS_BULAN=built.perBulan;PERKELAS_ALL=built.perAll;BULAN_URUT=built.bulanUrut;TOP3OVERALL=built.top3;
+ var built=buildPerKelas(R);PERKELAS_BULAN=built.perBulan;PERKELAS_ALL=built.perAll;BULAN_URUT=built.bulanUrut;TOP3OVERALL=built.top3;TOPBULAN=built.bulanTop;
  renderPodium(TOP3OVERALL);renderChips();
 }catch(e){$('#kosong').hidden=false;renderChips()}
 })();
